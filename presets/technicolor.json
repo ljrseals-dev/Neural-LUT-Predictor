@@ -1,1 +1,6 @@
-{"name":"Technicolor inspired","contrast":1.12,"saturation":1.18}
+{
+  "name": "Technicolor inspired",
+  "description": "Creative saturated palette; not a reconstruction of a specific Technicolor process.",
+  "contrast": 1.12,
+  "saturation": 1.18
+}

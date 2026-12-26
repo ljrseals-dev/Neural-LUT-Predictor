@@ -1,1 +1,8 @@
-{"name":"Kodak Vision3 inspired","contrast":1.04,"saturation":1.02,"shadow_lift":0.012,"highlight_compression":0.07}
+{
+  "name": "Kodak Vision3 inspired",
+  "description": "Creative highlight and contrast interpretation; not stock emulation.",
+  "contrast": 1.04,
+  "saturation": 1.02,
+  "shadow_lift": 0.012,
+  "highlight_compression": 0.07
+}

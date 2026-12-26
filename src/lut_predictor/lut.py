@@ -1,60 +1,134 @@
-"""Validated 3D LUT, trilinear application and .cube I/O."""
+"""Validated RGB 3D LUT, trilinear sampling, and .cube interchange."""
 from dataclasses import dataclass
 from pathlib import Path
 import numpy as np
-SIZES=(17,33,65)
+
+SIZES = (17, 33, 65)
+
 @dataclass(frozen=True)
 class LUT3D:
+    """Cubic table indexed as table[R, G, B, output_channel]."""
     table: np.ndarray
-    domain_min: tuple=(0.,0.,0.)
-    domain_max: tuple=(1.,1.,1.)
+    domain_min: tuple = (0.0, 0.0, 0.0)
+    domain_max: tuple = (1.0, 1.0, 1.0)
+
     def __post_init__(self):
-        a=np.asarray(self.table,dtype=np.float32)
-        if a.ndim!=4 or a.shape[:3]!=(a.shape[0],)*3 or a.shape[3]!=3 or a.shape[0] not in SIZES: raise ValueError("table must be NxNxNx3 with N in 17,33,65")
-        if not np.isfinite(a).all(): raise ValueError("non-finite LUT")
-        lo,hi=np.asarray(self.domain_min),np.asarray(self.domain_max)
-        if lo.shape!=(3,) or hi.shape!=(3,) or not np.isfinite(lo).all() or not np.isfinite(hi).all() or np.any(hi<=lo): raise ValueError("invalid domain")
-        object.__setattr__(self,"table",a.copy())
+        array = np.asarray(self.table, dtype=np.float32)
+        if (array.ndim != 4 or array.shape[0] not in SIZES
+                or array.shape[:3] != (array.shape[0],) * 3 or array.shape[3] != 3):
+            raise ValueError("table must be NxNxNx3 with N in 17, 33, or 65")
+        if not np.isfinite(array).all():
+            raise ValueError("LUT values must be finite")
+        low = np.asarray(self.domain_min, dtype=np.float64)
+        high = np.asarray(self.domain_max, dtype=np.float64)
+        if (low.shape != (3,) or high.shape != (3,) or not np.isfinite(low).all()
+                or not np.isfinite(high).all() or np.any(high <= low)):
+            raise ValueError("domain bounds must be finite RGB triples with max > min")
+        object.__setattr__(self, "table", array.copy())
+        object.__setattr__(self, "domain_min", tuple(float(x) for x in low))
+        object.__setattr__(self, "domain_max", tuple(float(x) for x in high))
+
     @property
-    def size(self): return self.table.shape[0]
-    def to_cube(self,path):
-        with open(path,"w",encoding="utf8") as f:
-            f.write(f'TITLE "lut-predictor"\nLUT_3D_SIZE {self.size}\n')
-            f.write("DOMAIN_MIN "+" ".join(map(str,self.domain_min))+"\nDOMAIN_MAX "+" ".join(map(str,self.domain_max))+"\n")
-            for b in range(self.size):
-                for g in range(self.size):
-                    for r in range(self.size): f.write("{:.9g} {:.9g} {:.9g}\n".format(*self.table[r,g,b]))
+    def size(self):
+        return int(self.table.shape[0])
+
+    def to_cube(self, path):
+        """Write a .cube file in conventional red-fastest order."""
+        with Path(path).open("w", encoding="utf-8", newline="\n") as stream:
+            stream.write('TITLE "lut-predictor RGB LUT"\n')
+            stream.write(f"LUT_3D_SIZE {self.size}\n")
+            stream.write("DOMAIN_MIN " + " ".join(map(str, self.domain_min)) + "\n")
+            stream.write("DOMAIN_MAX " + " ".join(map(str, self.domain_max)) + "\n")
+            for blue in range(self.size):
+                for green in range(self.size):
+                    stream.writelines(
+                        "{:.9g} {:.9g} {:.9g}\n".format(*self.table[red, green, blue])
+                        for red in range(self.size)
+                    )
+
     @classmethod
-    def from_cube(cls,path):
-        n=None; lo=(0.,0.,0.); hi=(1.,1.,1.); rows=[]
-        for raw in Path(path).read_text(encoding="utf8").splitlines():
-            s=raw.split("#",1)[0].strip()
-            if not s or s.startswith("TITLE"): continue
-            p=s.split()
-            if p[0]=="LUT_3D_SIZE" and len(p)==2: n=int(p[1])
-            elif p[0] in ("DOMAIN_MIN","DOMAIN_MAX") and len(p)==4:
-                v=tuple(map(float,p[1:])); lo=v if p[0]=="DOMAIN_MIN" else lo; hi=v if p[0]=="DOMAIN_MAX" else hi
-            elif p[0].startswith("LUT_1D"): raise ValueError("1D/mixed LUT unsupported")
-            else:
-                if len(p)!=3: raise ValueError("malformed .cube row")
-                rows.append(list(map(float,p)))
-        if n not in SIZES or len(rows)!=n**3: raise ValueError("invalid LUT size or entry count")
-        # .cube order is red-fastest; internal axes are R,G,B.
-        a=np.asarray(rows,dtype=np.float32).reshape(n,n,n,3).transpose(2,1,0,3)
-        return cls(a,lo,hi)
+    def from_cube(cls, path):
+        """Parse a 3D .cube file; reject unsupported directives and mixed 1D/3D LUTs."""
+        size, rows = None, []
+        domain_min, domain_max = (0.0, 0.0, 0.0), (1.0, 1.0, 1.0)
+        for line_number, raw in enumerate(Path(path).read_text(encoding="utf-8").splitlines(), 1):
+            line = raw.split("#", 1)[0].strip()
+            if not line:
+                continue
+            parts = line.split()
+            directive = parts[0].upper()
+            if directive == "TITLE":
+                continue
+            if directive == "LUT_1D_SIZE" or directive.startswith("LUT_1D_"):
+                raise ValueError(f"1D or mixed LUT directive unsupported at line {line_number}")
+            if directive == "LUT_3D_SIZE":
+                if len(parts) != 2 or size is not None:
+                    raise ValueError(f"invalid or duplicate LUT_3D_SIZE at line {line_number}")
+                try:
+                    size = int(parts[1])
+                except ValueError as error:
+                    raise ValueError(f"invalid LUT size at line {line_number}") from error
+                continue
+            if directive in {"DOMAIN_MIN", "DOMAIN_MAX"}:
+                if len(parts) != 4:
+                    raise ValueError(f"invalid {directive} at line {line_number}")
+                try:
+                    values = tuple(float(value) for value in parts[1:])
+                except ValueError as error:
+                    raise ValueError(f"invalid domain at line {line_number}") from error
+                if directive == "DOMAIN_MIN":
+                    domain_min = values
+                else:
+                    domain_max = values
+                continue
+            if directive.isalpha() or directive.startswith("LUT_"):
+                raise ValueError(f"unsupported .cube directive {directive!r} at line {line_number}")
+            if len(parts) != 3:
+                raise ValueError(f"malformed LUT row at line {line_number}")
+            try:
+                row = [float(value) for value in parts]
+            except ValueError as error:
+                raise ValueError(f"non-numeric LUT row at line {line_number}") from error
+            if not np.isfinite(row).all():
+                raise ValueError(f"non-finite LUT row at line {line_number}")
+            rows.append(row)
+        if size not in SIZES:
+            raise ValueError("LUT_3D_SIZE must be 17, 33, or 65")
+        if len(rows) != size ** 3:
+            raise ValueError(f"expected {size ** 3} LUT entries, found {len(rows)}")
+        table = np.asarray(rows, dtype=np.float32).reshape(size, size, size, 3)
+        table = table.transpose(2, 1, 0, 3)
+        return cls(table, domain_min, domain_max)
+
+
 def identity_lut(size=33):
-    if size not in SIZES: raise ValueError("size must be 17, 33 or 65")
-    a=np.linspace(0,1,size,dtype=np.float32); r,g,b=np.meshgrid(a,a,a,indexing="ij")
-    return LUT3D(np.stack((r,g,b),-1))
-def apply_lut(image,lut):
-    x=np.asarray(image,dtype=np.float32)
-    if x.shape[-1]!=3 or not np.isfinite(x).all(): raise ValueError("expected finite RGB")
-    p=np.clip((x-np.asarray(lut.domain_min))/(np.asarray(lut.domain_max)-np.asarray(lut.domain_min)),0,1)*(lut.size-1)
-    lo=np.floor(p).astype(int); hi=np.minimum(lo+1,lut.size-1); d=p-lo; out=np.zeros_like(p)
-    for ri in (0,1):
-      for gi in (0,1):
-       for bi in (0,1):
-        ix=hi[...,0] if ri else lo[...,0]; iy=hi[...,1] if gi else lo[...,1]; iz=hi[...,2] if bi else lo[...,2]
-        w=(d[...,0] if ri else 1-d[...,0])*(d[...,1] if gi else 1-d[...,1])*(d[...,2] if bi else 1-d[...,2])
-        out+=lut.table[ix,iy,iz]*w[...,None]
-    return out
+    if size not in SIZES:
+        raise ValueError("size must be 17, 33, or 65")
+    axis = np.linspace(0.0, 1.0, size, dtype=np.float32)
+    red, green, blue = np.meshgrid(axis, axis, axis, indexing="ij")
+    return LUT3D(np.stack((red, green, blue), axis=-1))
+
+
+def apply_lut(image, lut):
+    """Apply a LUT to (...,3) RGB values. Values exactly 1.0 are boundary-safe."""
+    values = np.asarray(image, dtype=np.float32)
+    if values.ndim < 1 or values.shape[-1] != 3 or not np.isfinite(values).all():
+        raise ValueError("image must contain finite RGB values")
+    low = np.asarray(lut.domain_min, dtype=np.float32)
+    span = np.asarray(lut.domain_max, dtype=np.float32) - low
+    position = np.clip((values - low) / span, 0.0, 1.0) * (lut.size - 1)
+    lower = np.floor(position).astype(np.intp)
+    upper = np.minimum(lower + 1, lut.size - 1)
+    fraction = position - lower
+    output = np.zeros_like(position)
+    for rh in (False, True):
+        ri = upper[..., 0] if rh else lower[..., 0]
+        rw = fraction[..., 0] if rh else 1.0 - fraction[..., 0]
+        for gh in (False, True):
+            gi = upper[..., 1] if gh else lower[..., 1]
+            gw = fraction[..., 1] if gh else 1.0 - fraction[..., 1]
+            for bh in (False, True):
+                bi = upper[..., 2] if bh else lower[..., 2]
+                bw = fraction[..., 2] if bh else 1.0 - fraction[..., 2]
+                output += lut.table[ri, gi, bi] * (rw * gw * bw)[..., None]
+    return output
