@@ -1,26 +1,16 @@
-"""Self-supervised synthetic dataset for neural LUT research.
+"""Self-supervised synthetic datasets for neural LUT research.
 
-Learning objective (documented and intentional)
------------------------------------------------
-Each sample starts from a synthetic RGB image (or a loaded color image).
+Two complementary dataset styles:
 
-1. Draw a random global color transform T (per-channel gain, saturation,
-   contrast, optional shadow/highlight tint).
-2. Apply T to the clean image to produce the *graded* image.
-3. Training inputs:
-     reference  = clean image   (the desired look)
-     target     = graded image  (the image that must be corrected)
-4. Ground-truth reconstruction target = clean image.
+1. SyntheticLutDataset — generates synthetic RGB tiles in-memory and trains
+   inverse color-transform recovery (ref=clean, target=graded, gt=clean).
 
-The network predicts a 3D LUT L such that apply(L, graded) ≈ clean.
-This is an inverse-transform recovery task. It validates architecture,
-gradients, and checkpointing. It does **not** learn real film-stock matching.
+2. SyntheticLUTDataset — PR-compatible API over a provided image stack; returns
+   (reference=graded, target=neutral, expected_forward_lut).
 
-RGB convention: all tensors are RGB float in [0, 1], channel-first (CHW)
-after the dataset returns them. No BGR is used inside the neural track.
+Both are architecture-validation tools. Neither represents real cinematography.
 
-No production weights are produced by this dataset. Synthetic training is an
-architecture-validation milestone only.
+RGB convention: float [0, 1]. Torch datasets return CHW tensors where noted.
 """
 
 from __future__ import annotations
@@ -31,8 +21,6 @@ from pathlib import Path
 from typing import ClassVar
 
 import numpy as np
-
-# Optional torch import is deferred so classical installs never need it.
 
 
 def _random_transform(rng: random.Random) -> dict[str, float]:
@@ -79,7 +67,6 @@ def make_synthetic_image(
     g = 0.30 + 0.40 * yy + 0.20 * np.cos(5.0 * xx + rng.random() * 3)
     b = 0.25 + 0.35 * (1.0 - xx) * yy + 0.15 * rng.random()
     img = np.stack([r, g, b], axis=-1).astype(np.float32)
-    # Add mild spatial variation so the network cannot rely on a constant image.
     noise = np.zeros_like(img)
     for c in range(3):
         noise[..., c] = rng.uniform(-0.05, 0.05)
@@ -87,18 +74,12 @@ def make_synthetic_image(
 
 
 def load_rgb_image(path: str | Path, size: int) -> np.ndarray:
-    """Load an image as RGB float [0,1], resized to size x size.
-
-    Uses PIL if available, otherwise refuses (keeps classical path free of
-    heavy image deps). Callers that need file-backed datasets must install
-    Pillow separately for research runs.
-    """
+    """Load an image as RGB float [0,1], resized to size x size."""
     try:
         from PIL import Image
     except ImportError as e:
         raise RuntimeError(
-            "Pillow is required to load image files for neural research datasets. "
-            "Install Pillow or use SyntheticLutDataset which needs no files."
+            "Pillow is required to load image files for neural research datasets."
         ) from e
     path = Path(path)
     if not path.is_file():
@@ -112,8 +93,8 @@ def load_rgb_image(path: str | Path, size: int) -> np.ndarray:
 class SyntheticLutDataset:
     """In-memory synthetic inverse-transform dataset (no external files).
 
-    Returns tuples of (reference, target, ground_truth) as float32 CHW tensors
-    in [0, 1] when torch is available; otherwise returns numpy CHW arrays.
+    Returns (reference, target, ground_truth) as float32 CHW tensors in [0, 1]
+    when as_torch=True.
     """
 
     def __init__(
@@ -131,13 +112,11 @@ class SyntheticLutDataset:
         self.image_size = int(image_size)
         self.seed = int(seed)
         self.as_torch = bool(as_torch)
-        self._base_rng = random.Random(self.seed)
 
     def __len__(self) -> int:
         return self.length
 
     def _item_rng(self, index: int) -> random.Random:
-        # Deterministic per-index RNG derived from dataset seed.
         return random.Random(self.seed * 1_000_003 + index)
 
     def __getitem__(self, index: int):
@@ -147,8 +126,7 @@ class SyntheticLutDataset:
         clean = make_synthetic_image(self.image_size, rng=rng)
         t = _random_transform(rng)
         graded = apply_color_transform(clean, t)
-        # reference = clean (desired look), target = graded, gt = clean
-        ref = clean.transpose(2, 0, 1)  # CHW
+        ref = clean.transpose(2, 0, 1)
         tgt = graded.transpose(2, 0, 1)
         gt = clean.transpose(2, 0, 1)
         if self.as_torch:
@@ -163,13 +141,11 @@ class SyntheticLutDataset:
 
 
 class ImageFolderLutDataset:
-    """File-backed self-supervised dataset over a directory of color images.
+    """File-backed self-supervised dataset over a directory of color images."""
 
-    Same inverse-transform objective as SyntheticLutDataset. Empty directories
-    and missing files are rejected.
-    """
-
-    IMAGE_SUFFIXES: ClassVar[frozenset[str]] = frozenset({".png", ".jpg", ".jpeg", ".bmp", ".webp", ".tif", ".tiff"})
+    IMAGE_SUFFIXES: ClassVar[frozenset[str]] = frozenset(
+        {".png", ".jpg", ".jpeg", ".bmp", ".webp", ".tif", ".tiff"}
+    )
 
     def __init__(
         self,
@@ -224,7 +200,7 @@ def train_val_split(
     dataset,
     val_ratio: float = 0.15,
     seed: int = 0,
-) -> tuple[list, list]:
+) -> tuple[list[int], list[int]]:
     """Deterministic index split. Returns (train_indices, val_indices)."""
     if not 0.0 < val_ratio < 1.0:
         raise ValueError("val_ratio must be in (0, 1)")
@@ -253,3 +229,84 @@ class Subset:
 
     def __getitem__(self, i: int):
         return self.dataset[self.indices[i]]
+
+
+class SyntheticLUTDataset:
+    """PR-compatible dataset over a provided image stack.
+
+    Returns (reference=graded, target=neutral, expected_forward_lut) as numpy.
+    """
+
+    def __init__(self, images, length=256, seed=0, lut_size=17):
+        self.images = np.asarray(images, dtype=np.float32)
+        if (
+            self.images.ndim != 4
+            or self.images.shape[-1] != 3
+            or self.images.shape[0] < 2
+            or not np.isfinite(self.images).all()
+            or self.images.min() < 0
+            or self.images.max() > 1
+        ):
+            raise ValueError(
+                "images must be finite NxHxWx3 RGB data in [0,1], N >= 2"
+            )
+        if length < 2 or lut_size not in (17, 33, 65):
+            raise ValueError("length must be >= 2 and lut_size must be 17, 33, or 65")
+        self.length = int(length)
+        self.seed = int(seed)
+        self.lut_size = lut_size
+
+    def __len__(self):
+        return self.length
+
+    def source_index(self, index: int) -> int:
+        if index < 0 or index >= self.length:
+            raise IndexError(index)
+        rng = np.random.default_rng(self.seed + index)
+        return int(rng.integers(len(self.images)))
+
+    def __getitem__(self, index):
+        if index < 0 or index >= self.length:
+            raise IndexError(index)
+        rng = np.random.default_rng(self.seed + index)
+        src_i = int(rng.integers(len(self.images)))
+        target = self.images[src_i].copy()
+        scale = rng.uniform(0.75, 1.25, size=3).astype(np.float32)
+        offset = rng.uniform(-0.08, 0.08, size=3).astype(np.float32)
+        reference = np.clip(target * scale + offset, 0.0, 1.0)
+        axis = np.linspace(0.0, 1.0, self.lut_size, dtype=np.float32)
+        red, green, blue = np.meshgrid(axis, axis, axis, indexing="ij")
+        grid = np.stack((red, green, blue), axis=-1)
+        expected = np.clip(grid * scale + offset, 0.0, 1.0)
+        return reference, target, expected.astype(np.float32)
+
+
+def partition_source_indices(
+    n_sources: int,
+    val_ratio: float = 0.15,
+    test_ratio: float = 0.0,
+    seed: int = 0,
+) -> tuple[list[int], list[int], list[int]]:
+    """Split source identities before any augmentation (no leakage).
+
+    Returns (train_sources, val_sources, test_sources) as disjoint sorted lists.
+    """
+    if n_sources < 2:
+        raise ValueError("need at least 2 source identities")
+    if not 0.0 <= val_ratio < 1.0 or not 0.0 <= test_ratio < 1.0:
+        raise ValueError("ratios must be in [0, 1)")
+    if val_ratio + test_ratio >= 1.0:
+        raise ValueError("val_ratio + test_ratio must be < 1")
+    idx = list(range(n_sources))
+    rng = random.Random(seed)
+    rng.shuffle(idx)
+    n_test = int(round(n_sources * test_ratio)) if test_ratio else 0
+    n_val = max(1, int(round(n_sources * val_ratio))) if val_ratio else 0
+    n_test = min(n_test, n_sources - 2)
+    n_val = min(n_val, n_sources - n_test - 1)
+    test_s = sorted(idx[:n_test])
+    val_s = sorted(idx[n_test : n_test + n_val])
+    train_s = sorted(idx[n_test + n_val :])
+    assert set(train_s).isdisjoint(val_s) and set(train_s).isdisjoint(test_s)
+    assert set(val_s).isdisjoint(test_s)
+    return train_s, val_s, test_s

@@ -167,3 +167,12 @@ def test_neural_inference_bridge():
     out = apply_predicted_lut(tgt, lut)
     assert out.shape == tgt.shape
     assert np.isfinite(out).all()
+
+
+def test_pr_compatible_train_synthetic():
+    from lut_predictor.neural_training import train_synthetic
+    images = np.random.default_rng(7).random((4, 12, 12, 3), dtype=np.float32)
+    __model, history = train_synthetic(images, epochs=1, batch_size=2, seed=3)
+    assert history[0]["epoch"] == 1
+    assert np.isfinite(history[0]["train_l1"])
+    assert np.isfinite(history[0]["validation_l1"])

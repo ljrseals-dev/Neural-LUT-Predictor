@@ -59,6 +59,15 @@ Docs:
 - `docs/WEIGHTS_LICENSE.md` — weight provenance
 - `docs/LIMITATIONS.md`
 
+## CLI
+
+```bash
+lut-predictor analyze-reference ref.png
+lut-predictor build-lut ref.png --size 33 --output look.cube
+lut-predictor apply-lut input.png look.cube --output graded.png
+lut-predictor train --epochs 2 --device cpu
+```
+
 ## Tests
 
 ```bash
