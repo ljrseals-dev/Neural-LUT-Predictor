@@ -96,8 +96,8 @@ class LUT3D:
             raise ValueError("LUT_3D_SIZE must be 17, 33, or 65")
         if len(rows) != size ** 3:
             raise ValueError(f"expected {size ** 3} LUT entries, found {len(rows)}")
-        # .cube ordering enumerates red fastest, then green, then blue.
-        table = np.asarray(rows, dtype=np.float32).reshape(size, size, size, 3).transpose(2, 1, 0, 3)
+        table = np.asarray(rows, dtype=np.float32).reshape(size, size, size, 3)
+        table = table.transpose(2, 1, 0, 3)
         return cls(table, domain_min, domain_max)
 
 

@@ -1,10 +1,11 @@
 import numpy as np
 import pytest
 
-torch = pytest.importorskip("torch")
 from lut_predictor.neural import apply_lut_torch, build_model
 from lut_predictor.neural_dataset import SyntheticLUTDataset
 from lut_predictor.neural_training import train_synthetic
+
+torch = pytest.importorskip("torch")
 
 
 def test_reference_conditioned_forward_and_gradient():

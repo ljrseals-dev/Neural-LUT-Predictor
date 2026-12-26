@@ -79,7 +79,8 @@ def apply_preset(image, name, preset_dir=None, seed=None):
     preset = load_preset(name, preset_dir)
     allowed = {"contrast", "saturation", "shadow_lift", "highlight_compression", "grain",
                "shadow_tint", "highlight_tint"}
-    return film_tone(image, seed=seed, **{key: value for key, value in preset.items() if key in allowed})
+    parameters = {key: value for key, value in preset.items() if key in allowed}
+    return film_tone(image, seed=seed, **parameters)
 
 
 def flatten_cels(image, levels=8):

@@ -34,7 +34,7 @@ def build_model(lut_size=17, channels=32):
         def forward(self, reference, target):
             if (reference.ndim != 4 or target.ndim != 4 or reference.shape[1] != 3
                     or target.shape[1] != 3 or reference.shape[0] != target.shape[0]):
-                raise ValueError("reference and target must be BCHW RGB tensors with matching batches")
+                raise ValueError("reference and target must be BCHW RGB tensors")
             features = torch.cat((self.reference_encoder(reference),
                                   self.target_encoder(target)), dim=1)
             return self.head(features).reshape(-1, lut_size, lut_size, lut_size, 3)
