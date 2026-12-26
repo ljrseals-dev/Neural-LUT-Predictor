@@ -6,12 +6,12 @@ from pathlib import Path
 
 
 def inspect_video(path):
-    executable = shutil.which("ffprobe")
-    if executable is None:
-        raise RuntimeError("ffprobe was not found; install FFmpeg to inspect video")
     source = Path(path)
     if not source.is_file():
         raise FileNotFoundError(source)
+    executable = shutil.which("ffprobe")
+    if executable is None:
+        raise RuntimeError("ffprobe was not found; install FFmpeg to inspect video")
     command = [executable, "-v", "error", "-show_streams", "-show_format", "-of", "json",
                str(source)]
     completed = subprocess.run(command, check=False, capture_output=True, text=True, timeout=30)
