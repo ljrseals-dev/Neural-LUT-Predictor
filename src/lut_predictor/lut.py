@@ -51,8 +51,10 @@ class LUT3D:
             )
             for b in range(self.size):
                 for g in range(self.size):
-                    for r in range(self.size):
-                        f.write("{:.9g} {:.9g} {:.9g}\n".format(*self.table[r, g, b]))
+                    f.writelines(
+                        "{:.9g} {:.9g} {:.9g}\n".format(*self.table[r, g, b])
+                        for r in range(self.size)
+                    )
 
     @classmethod
     def from_cube(cls, path):
