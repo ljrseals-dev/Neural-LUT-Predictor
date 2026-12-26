@@ -3,8 +3,8 @@ requires=["setuptools>=69","wheel"]
 build-backend="setuptools.build_meta"
 [project]
 name="lut-predictor"
-version="0.1.0"
-description="Classical 3D LUT construction with optional neural research"
+version="0.1.1"
+description="Neural LUT Predictor: classical 3D LUT construction with independent neural research track"
 readme="README.md"
 requires-python=">=3.10"
 license={file="LICENSE"}
