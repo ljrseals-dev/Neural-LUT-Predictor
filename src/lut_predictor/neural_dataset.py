@@ -3,10 +3,10 @@ import numpy as np
 
 
 class SyntheticLUTDataset:
-    """Return distinct reference, transformed target, and known inverse channel LUT.
+    """Return a graded reference, its neutral target, and the known forward LUT.
 
-    This controlled objective validates conditioning and training plumbing only; it
-    is not a model of film stocks or expert color grading.
+    Reference and target share source content but differ by a known synthetic look.
+    This controlled task tests conditioning and training plumbing only.
     """
     def __init__(self, images, length=256, seed=0, lut_size=17):
         self.images = np.asarray(images, dtype=np.float32)
@@ -25,15 +25,12 @@ class SyntheticLUTDataset:
         if index < 0 or index >= self.length:
             raise IndexError(index)
         rng = np.random.default_rng(self.seed + index)
-        reference_index = int(rng.integers(len(self.images)))
-        target_index = (reference_index + int(rng.integers(1, len(self.images)))) % len(self.images)
-        reference = self.images[reference_index].copy()
-        source = self.images[target_index].copy()
+        target = self.images[int(rng.integers(len(self.images)))].copy()
         scale = rng.uniform(0.75, 1.25, size=3).astype(np.float32)
         offset = rng.uniform(-0.08, 0.08, size=3).astype(np.float32)
-        target = np.clip(source * scale + offset, 0.0, 1.0)
+        reference = np.clip(target * scale + offset, 0.0, 1.0)
         axis = np.linspace(0.0, 1.0, self.lut_size, dtype=np.float32)
         red, green, blue = np.meshgrid(axis, axis, axis, indexing="ij")
         grid = np.stack((red, green, blue), axis=-1)
-        inverse = np.clip((grid - offset) / scale, 0.0, 1.0)
-        return reference, target, inverse.astype(np.float32)
+        expected = np.clip(grid * scale + offset, 0.0, 1.0)
+        return reference, target, expected.astype(np.float32)
