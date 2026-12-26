@@ -17,8 +17,8 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - run: python -m pip install -e ".[dev]"
       - run: python -m compileall -q src tests
-      - run: ruff check src/lut_predictor/neural*.py src/lut_predictor/safe_checkpoint.py src/lut_predictor/video_io.py src/lut_predictor/cli tests/test_neural.py tests/test_dataset_integrity.py tests/test_video_checkpoint.py
-      - run: pytest -q tests/test_core.py tests/test_video_checkpoint.py tests/test_dataset_integrity.py
+      - run: ruff check src/lut_predictor/cache.py src/lut_predictor/inference_cache.py src/lut_predictor/gpu.py src/lut_predictor/lut.py src/lut_predictor/neural_inference.py tests/test_cache.py tests/test_inference_cache.py tests/test_sampling.py
+      - run: pytest -q tests/test_core.py tests/test_video_checkpoint.py tests/test_dataset_integrity.py tests/test_cache.py tests/test_inference_cache.py tests/test_sampling.py
   neural:
     runs-on: ubuntu-latest
     steps:
