@@ -1,28 +1,71 @@
-"""Optional independently designed neural research model; no pretrained weights."""
-def build_model(lut_size=17,channels=32):
+"""Optional reference-conditioned neural research model; no pretrained weights."""
+
+
+def build_model(lut_size=17, channels=32):
     try:
         import torch
         from torch import nn
-    except ImportError as e: raise RuntimeError("install lut-predictor[neural]") from e
-    if lut_size not in (17,33,65): raise ValueError("invalid LUT size")
+    except ImportError as error:
+        raise RuntimeError("install lut-predictor[neural]") from error
+    if lut_size not in (17, 33, 65) or channels < 4:
+        raise ValueError("invalid LUT size or encoder width")
+
     class Encoder(nn.Module):
         def __init__(self):
-            super().__init__(); self.net=nn.Sequential(nn.Conv2d(3,channels,5,2,2),nn.ReLU(),nn.Conv2d(channels,channels*2,3,2,1),nn.ReLU(),nn.AdaptiveAvgPool2d(1),nn.Flatten())
-        def forward(self,x): return self.net(x)
-    class Net(nn.Module):
+            super().__init__()
+            self.net = nn.Sequential(
+                nn.Conv2d(3, channels, 5, stride=2, padding=2), nn.ReLU(),
+                nn.Conv2d(channels, channels * 2, 3, stride=2, padding=1), nn.ReLU(),
+                nn.AdaptiveAvgPool2d(1), nn.Flatten(),
+            )
+
+        def forward(self, image):
+            return self.net(image)
+
+    class ReferenceConditionedLUT(nn.Module):
         def __init__(self):
-            super().__init__(); self.reference_encoder=Encoder(); self.target_encoder=Encoder(); self.head=nn.Sequential(nn.Linear(channels*4,channels*4),nn.ReLU(),nn.Linear(channels*4,lut_size**3*3),nn.Sigmoid())
-        def forward(self,reference,target): return self.head(torch.cat((self.reference_encoder(reference),self.target_encoder(target)),1)).reshape(-1,lut_size,lut_size,lut_size,3)
-    return Net()
-def apply_lut_torch(image,table):
+            super().__init__()
+            self.reference_encoder, self.target_encoder = Encoder(), Encoder()
+            self.head = nn.Sequential(
+                nn.Linear(channels * 4, channels * 4), nn.ReLU(),
+                nn.Linear(channels * 4, lut_size ** 3 * 3), nn.Sigmoid(),
+            )
+
+        def forward(self, reference, target):
+            if (reference.ndim != 4 or target.ndim != 4 or reference.shape[1] != 3
+                    or target.shape[1] != 3 or reference.shape[0] != target.shape[0]):
+                raise ValueError("reference and target must be BCHW RGB tensors with matching batches")
+            features = torch.cat((self.reference_encoder(reference),
+                                  self.target_encoder(target)), dim=1)
+            return self.head(features).reshape(-1, lut_size, lut_size, lut_size, 3)
+
+    return ReferenceConditionedLUT()
+
+
+def apply_lut_torch(image, table):
+    """Differentiable trilinear LUT application for BCHW tensors."""
     import torch
-    if image.ndim!=4 or image.shape[1]!=3 or table.ndim!=5: raise ValueError("expected BCHW image and BNNNN3 table")
-    b,_,h,w=image.shape; n=table.shape[1]; p=image.permute(0,2,3,1).clamp(0,1)*(n-1); lo=p.floor().long(); hi=(lo+1).clamp(max=n-1); d=p-lo
-    out=torch.zeros_like(p); batch=torch.arange(b,device=image.device)[:,None,None]
-    for ri in (0,1):
-     for gi in (0,1):
-      for bi in (0,1):
-       ix=hi[...,0] if ri else lo[...,0]; iy=hi[...,1] if gi else lo[...,1]; iz=hi[...,2] if bi else lo[...,2]
-       weight=(d[...,0] if ri else 1-d[...,0])*(d[...,1] if gi else 1-d[...,1])*(d[...,2] if bi else 1-d[...,2])
-       out+=table[batch,ix,iy,iz]*weight[...,None]
-    return out.permute(0,3,1,2)
+    if image.ndim != 4 or image.shape[1] != 3 or table.ndim != 5:
+        raise ValueError("expected BCHW image and BNNN3 LUT")
+    batch_size, size = image.shape[0], table.shape[1]
+    if table.shape[0] != batch_size or table.shape[2:] != (size, size, 3) or size < 2:
+        raise ValueError("LUT must have shape (B,N,N,N,3) and match image batch")
+    if image.device != table.device or image.dtype != table.dtype:
+        raise ValueError("image and LUT must share device and dtype")
+    points = image.permute(0, 2, 3, 1).clamp(0.0, 1.0) * (size - 1)
+    lower = points.floor().long()
+    upper = (lower + 1).clamp(max=size - 1)
+    fraction = points - lower
+    output = torch.zeros_like(points)
+    batches = torch.arange(batch_size, device=image.device)[:, None, None]
+    for rh in (False, True):
+        ri = upper[..., 0] if rh else lower[..., 0]
+        rw = fraction[..., 0] if rh else 1.0 - fraction[..., 0]
+        for gh in (False, True):
+            gi = upper[..., 1] if gh else lower[..., 1]
+            gw = fraction[..., 1] if gh else 1.0 - fraction[..., 1]
+            for bh in (False, True):
+                bi = upper[..., 2] if bh else lower[..., 2]
+                bw = fraction[..., 2] if bh else 1.0 - fraction[..., 2]
+                output += table[batches, ri, gi, bi] * (rw * gw * bw)[..., None]
+    return output.permute(0, 3, 1, 2)

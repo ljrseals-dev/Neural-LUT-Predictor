@@ -1,1 +1,8 @@
-{"name":"Fujifilm inspired","contrast":1.03,"saturation":1.08,"shadow_lift":0.01}
+{
+  "name": "Fujifilm inspired",
+  "description": "Creative color response interpretation; not stock emulation.",
+  "contrast": 1.03,
+  "saturation": 1.08,
+  "shadow_lift": 0.01,
+  "shadow_tint": [0.0, 0.004, 0.012]
+}

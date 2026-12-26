@@ -1,20 +1,27 @@
 [build-system]
-requires=["setuptools>=69","wheel"]
-build-backend="setuptools.build_meta"
+requires = ["setuptools>=69", "wheel"]
+build-backend = "setuptools.build_meta"
 [project]
-name="lut-predictor"
-version="0.1.0"
-description="Classical 3D LUT construction with optional neural research"
-readme="README.md"
-requires-python=">=3.10"
-license={file="LICENSE"}
-dependencies=["numpy>=1.24,<3"]
+name = "lut-predictor"
+version = "0.2.0"
+description = "Reference-guided classical 3D LUT construction and optional neural research"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+dependencies = ["numpy>=1.24,<3"]
 [project.optional-dependencies]
-neural=["torch>=2.2,<3"]
-dev=["pytest>=8,<9","ruff>=0.5,<1"]
+dev = ["pytest>=8,<9", "ruff>=0.5,<1", "Pillow>=10"]
+neural = ["torch>=2.2,<3"]
+[project.scripts]
+lut-predictor = "lut_predictor.cli.main:main"
 [tool.setuptools.packages.find]
-where=["src"]
+where = ["src"]
+[tool.setuptools.package-data]
+lut_predictor = ["presets/*.json"]
 [tool.pytest.ini_options]
-testpaths=["tests"]
+testpaths = ["tests"]
+addopts = "-ra"
 [tool.ruff]
-line-length=100
+line-length = 100
+target-version = "py310"
+select = ["E", "F"]

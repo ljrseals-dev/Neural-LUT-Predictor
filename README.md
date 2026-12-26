@@ -1,5 +1,33 @@
 # lut-predictor
-NumPy-based deterministic classical 3D LUT construction and optional independent neural LUT research. Classical installation: `pip install -e .`; development: `pip install -e ".[dev]"`; neural research: `pip install -e ".[neural]"`.
-Analyze an RGB float image with `analyze_reference`, build a 17³/33³/65³ LUT with `build_lut`, apply with `apply_lut`, and read/write .cube using `LUT3D.from_cube` / `to_cube`. `effects.py` provides scene-adaptive strength, film-inspired tone, aspect helpers and animation cel operations.
-Film presets are creative approximations, not exact stock emulations. A 2.00:1 ratio is not proof of Superscope; widescreen is not proof of Panavision. Neural subsystem has no trained production weights and training is a separate research milestone. No model downloads or telemetry.
-Run `pytest` and `ruff check .`. Video/FFmpeg integration, audio/frame-rate verification, temporal optical flow, DeOldify integration, halation and full checkpointed video pipeline are not part of this initial code foundation.
+
+Reference-guided classical 3D LUT construction and cinematic grading, with a separate optional neural research track.
+
+## Install
+```bash
+python -m pip install -e ".[dev]"
+python -m pip install -e ".[neural]"  # optional PyTorch research
+```
+
+The classical path requires NumPy only. Pillow is used by CLI image commands. PyTorch is imported lazily and never required for classical LUT use.
+
+## Python
+```python
+import numpy as np
+from lut_predictor import analyze_reference, build_lut, apply_lut, LUT3D
+reference = np.asarray(...)  # HxWx3 RGB float values in [0,1]
+look = build_lut(analyze_reference(reference), size=33, strength=0.8)
+graded = apply_lut(reference, look)
+look.to_cube("look.cube")
+loaded = LUT3D.from_cube("look.cube")
+```
+
+## CLI
+- `lut-predictor analyze-reference reference.png`
+- `lut-predictor build-lut reference.png --size 33 --output look.cube`
+- `lut-predictor apply-lut input.png look.cube --output graded.png`
+
+Presets are creative interpretations, not exact stock reproductions. The Body Snatchers profile is an original restrained mid-century science-fiction palette, not a reconstruction of the 1956 film's negative, print stock, or lab process. A 2.00:1 frame is Superscope-compatible framing only, not historical proof; aspect ratio never proves Panavision capture.
+
+No model weights are downloaded automatically. DeOldify and RAFT are not silently installed or provisioned. The neural model is experimental and has no production weights. See docs/LIMITATIONS.md, docs/NEURAL_LUT_SCOPE.md and docs/WEIGHTS_LICENSE.md.
+
+Run `python -m pip install -e ".[dev]"`, `ruff check .`, and `pytest -q`.
