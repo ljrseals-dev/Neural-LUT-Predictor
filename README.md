@@ -1,0 +1,5 @@
+# lut-predictor
+NumPy-based deterministic classical 3D LUT construction and optional independent neural LUT research. Classical installation: `pip install -e .`; development: `pip install -e ".[dev]"`; neural research: `pip install -e ".[neural]"`.
+Analyze an RGB float image with `analyze_reference`, build a 17³/33³/65³ LUT with `build_lut`, apply with `apply_lut`, and read/write .cube using `LUT3D.from_cube` / `to_cube`. `effects.py` provides scene-adaptive strength, film-inspired tone, aspect helpers and animation cel operations.
+Film presets are creative approximations, not exact stock emulations. A 2.00:1 ratio is not proof of Superscope; widescreen is not proof of Panavision. Neural subsystem has no trained production weights and training is a separate research milestone. No model downloads or telemetry.
+Run `pytest` and `ruff check .`. Video/FFmpeg integration, audio/frame-rate verification, temporal optical flow, DeOldify integration, halation and full checkpointed video pipeline are not part of this initial code foundation.
